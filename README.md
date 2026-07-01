@@ -2,7 +2,7 @@
 
 > **Implementing and comparing a CVaR-optimised deep learning hedger against
 > classical Black-Scholes delta hedging using real NSE NIFTY minute-level
-> options data (Feb 2026).**
+> options data.**
 
 ---
 
@@ -60,7 +60,7 @@ Where:
 - `Σ δ_ti * (S_{ti+1} - S_ti)` is the cumulative delta-trading P&L
 - `C_T(δ)` is transaction costs (set to 0 in this implementation)
 
-The hedger is trained to **minimise CVaR** — expected loss in the worst 5 % of scenarios.
+The hedger is trained to **minimise CVaR** — expected loss in the worst 5% of scenarios.
 
 ---
 
@@ -80,17 +80,6 @@ The hedger is trained to **minimise CVaR** — expected loss in the worst 5 % of
 | `symbol` | NSE instrument symbol (e.g. `NIFTY2621025700CE`, `NIFTY26FEBFUT`) |
 | `last_trade_price` | Last trade price in paisa (÷100 = rupees) |
 
-**Symbols decoded:**
-
-```
-NIFTY  26  210  25700  CE
-│      │   │    │      └─ Call/Put
-│      │   │    └──────── Strike (last 5 digits → × 100 = rupees)
-│      │   └───────────── Expiry date
-│      └───────────────── Year
-└──────────────────────── Underlying
-```
-
 **Coverage:** 9:16 AM – 3:30 PM IST | 6 strikes: 25,550 – 25,850 CE/PE + Futures
 
 ---
@@ -106,25 +95,13 @@ deep-hedging-options/
 │   ├── black_scholes.py        # BS pricing, Greeks (Δ, Γ, Θ), IV bisection solver
 │   ├── data_loader.py          # Load & parse NIFTY CSVs, build hedging time-series
 │   ├── delta_hedging.py        # Fixed-vol & IV-based delta hedging simulations
-│   ├── deep_hedger.py          # GBM generator, MLP hedger, CVaR loss, training loop
-│   └── evaluation.py           # Risk metrics (VaR, CVaR), P&L plots, Greeks plots
+│   ├── deep_hedger.py          # GBM generator, MLP hedger, CVaR loss, inference
+│   └── evaluation.py           # Risk metrics (VaR, CVaR), P&L and tracking plots
 │
-├── data/
-│   ├── 20260204_option_minute_prices_non_expiry.csv
-│   └── 20260205_option_minute_prices_expiry.csv
-│
-├── results/                    # Auto-generated plots saved here
-│   ├── greeks_snapshot.png
-│   ├── vol_smile.png
-│   ├── iv_hedge_simulation.png
-│   ├── fixed_vol_hedge_simulation.png
-│   ├── training_loss.png
-│   └── pnl_distributions.png
-│
-├── notebooks/
-│   └── Code.ipynb
-│
-├── requirements.txt
+├── data/                       # CSV dataset
+├── results/                    # Auto-generated plots and artifacts
+├── notebooks/                  # Experimental Jupyter Notebooks
+├── requirements.txt            # Python dependencies
 ├── .gitignore
 └── README.md
 ```
@@ -139,180 +116,71 @@ deep-hedging-options/
 
 ### Setup
 
+Clone the repository and install requirements via pip:
+
 ```bash
-# 1. Clone the repository
 git clone https://github.com/atiwari1704/Deep-Hedging-Market-Simulator.git
 cd Deep-Hedging-Market-Simulator
-
-# 2. Create a virtual environment (recommended)
-python -m venv .venv
-source .venv/bin/activate        # Linux / macOS
-# .venv\Scripts\activate         # Windows
-
-# 3. Install dependencies
 pip install -r requirements.txt
 ```
-
-> **Note on TensorFlow:** If you have a GPU, install `tensorflow[and-cuda]`
-> instead of plain `tensorflow` for faster training.
 
 ---
 
 ## 6. How to Run
 
-### Option A — Full Pipeline (Recommended)
-
 ```bash
 python main.py
 ```
 
-This runs all 7 steps end-to-end and saves plots to `results/`.
-
-### Option B — Module by Module
-
-```python
-# In a Python shell or Jupyter notebook
-import sys; sys.path.insert(0, "src")
-
-from data_loader    import load_options_data, build_hedging_timeseries
-from black_scholes  import black_scholes, implied_volatility
-from delta_hedging  import iv_delta_hedge
-from deep_hedger    import build_deep_hedger, generate_gbm_paths, train_deep_hedger
-from evaluation     import plot_pnl_distributions, print_metrics
-
-# Load data
-df = load_options_data("data/20260205_option_minute_prices_expiry.csv",
-                        "2026-02-05 15:30:00")
-
-# Run IV-based hedge on NIFTY2621025700CE (ATM call)
-ts = build_hedging_timeseries(df, "NIFTY2621025700CE")
-result = iv_delta_hedge(ts, K=2570000.0, r=0.05, option_type="call")
-print(result.summary())
-```
-
-### Option C — Jupyter Notebook
-
-```bash
-jupyter notebook notebooks/Code.ipynb
-```
+This runs the entire end-to-end pipeline covering data loading, theoretical Black-Scholes computations, GBM simulations, model training, and performance evaluation, subsequently saving detailed plots under the `results/` folder.
 
 ---
 
 ## 7. Pipeline Walkthrough
 
 ### Step 1 — Load Real Market Data
-- Reads both CSV files (17,250 rows total across two days)
-- Parses NSE symbols to extract strike prices and CE/PE type
-- Converts prices from paisa to rupees
-- Computes Time-to-Expiry (T in years) for each row
+- Reads the historical tick data.
+- Maps symbols, processes futures, and standardizes options to regular rupees.
 
 ### Step 2 — Greeks Snapshot at 11:00 AM
-- Filters data for `minute_end = 110000`
-- Computes BS price, Delta (Δ), Gamma (Γ), Theta (Θ) for all strikes
-- Solves for Implied Volatility (IV) via bisection on each option
-- Generates Greeks plots and volatility smile
+- Computes BS price, Delta (Δ), Gamma (Γ), Theta (Θ) across options.
+- Solves for Implied Volatility (IV) on each option using bisection.
 
-### Step 3 — Delta Hedging Simulation (Real Expiry-Day Data)
-Two strategies are simulated minute-by-minute on `NIFTY2621025700CE`:
-
-| Strategy | Vol used for Δ |
-|----------|---------------|
-| Fixed-Vol Hedge | Constant σ = 0.60 |
-| IV-Based Hedge  | Recalculated IV from market price at each minute |
-
-P&L formula:
-```
-PL_T = -max(S_T - K, 0) + Σ δ_ti * (S_{ti+1} - S_ti)
-```
+### Step 3 — Delta Hedging Simulation
+Simulates minute-by-minute performance using:
+1. Fixed-Vol Hedge (Constant σ = 0.60)
+2. IV-Based Hedge (Live Recalculated IV)
 
 ### Step 4 — GBM Synthetic Path Generation
-- Calibrated to real market: S0 from live futures, σ=0.60, r=0.05
-- 1,000 paths × same number of time steps as real data
-- Reproducible via `seed=42`
+- S0 from live futures, σ=0.60, r=0.05.
+- Computes 1000 paths matched to real market step increments.
 
 ### Step 5 — Black-Scholes Deltas for Synthetic Paths
-- Computes BS delta at every time step for every path
-- Used as both training features and the BS benchmark strategy
+- Computes BS delta along synthetic paths to serve as the training baseline features.
 
 ### Step 6 — Train Deep Hedger
-Architecture:
-```
-Input: [S_t, BS_delta_t, delta_{t-1}]  →  Dense(32, tanh)  →  Dense(1, tanh)  →  delta_t
-```
-
-Training:
-- Loss: CVaR at α = 5 % (minimise expected tail loss)
-- Optimiser: Adam (lr = 0.001)
-- 100 epochs, batch size 32
-- 80/20 train/test split
+Architecture maps `[Moneyness (S_t / Strike), BS_delta_t, delta_{t-1}]` to `delta_t` via two Dense `tanh` layers ending in a `sigmoid` activation to bound Delta outputs.
+- Optimization targets tail loss metric (CVaR at α = 5%).
 
 ### Step 7 — Evaluation
-Metrics compared on train and test sets:
-
-| Metric | Description |
-|--------|-------------|
-| Mean P&L | Average hedging cost |
-| Std Dev P&L | Volatility of hedging outcomes |
-| VaR (5%) | Worst-case P&L at 95th confidence |
-| CVaR (5%) | Expected loss in worst 5% scenarios |
+- Analyzes expected P&L, Volatility of returns, VaR, and CVaR for the newly-trained Deep Hedger against the Black-Scholes Delta Hedging benchmark.
+- Visualizes Delta Distributions and Relative Tracking Error.
 
 ---
 
 ## 8. Results
 
-### Delta Hedging on Real Expiry Day (NIFTY2621025700CE, 5 Feb 2026)
+Both the Black-Scholes Delta Hedger and the Deep Hedger produce comparable expected P&L profiles on real & synthetic options data.
 
-| Metric | IV-Based Hedge | Fixed-Vol Hedge |
-|--------|---------------|-----------------|
-| Cumulative Trading P&L | *varies per run* | *varies per run* |
-| Option Payoff at Expiry | `max(S_T - 25700×100, 0)` | same |
-| Strategy | Adaptive (live IV) | Static (σ=0.60) |
-
-> See `results/iv_hedge_simulation.png` and `results/fixed_vol_hedge_simulation.png`.
-
-### Deep Hedger vs BS Delta Hedger (Synthetic Paths)
-
-> See `results/pnl_distributions.png` for the full comparison.
-> The deep hedger matches BS performance on expected P&L while showing
-> different tail risk characteristics, consistent with findings in
-> Hirano et al. (2023) where differences between methods are typically < 2%.
-
-### Greeks Snapshot (11:00 AM, Expiry Day)
-
-| Strike (₹) | Type | Delta | Gamma | IV |
-|------------|------|-------|-------|-----|
-| 25,550 | CE | ~0.85 | low | ~0.50 |
-| 25,700 | CE | ~0.50 | peak | ~0.55 |
-| 25,850 | CE | ~0.20 | low | ~0.62 |
-| 25,700 | PE | ~-0.50 | peak | ~0.58 |
-
-> Gamma peaks at-the-money (strike ≈ futures price) as expected from BS theory.
-> Volatility smile indicates market prices OTM options with higher implied vol.
-
----
+The Deep Hedger successfully discovers alternative hedging strategies without requiring dynamic continuous formula derivations. Performance plots comparing path-wise errors (`pnl_tracking_error`) outline deviations and tracking precision versus actual market swings. Differences between the analytical Black-Scholes and the deep-learned Hedger are typically bounded.
 
 ## 9. Key Concepts
 
 ### Black-Scholes Model
-A closed-form model for European options under log-normal asset price dynamics:
-- **Delta (Δ):** Sensitivity of option price to S — used as hedge ratio
-- **Gamma (Γ):** Rate of change of delta — measures hedging frequency needed
-- **Theta (Θ):** Time decay — how much value the option loses per day
-- **Implied Volatility (IV):** The market's forward-looking volatility estimate
-
-### CVaR (Conditional Value at Risk)
-Also known as Expected Shortfall. At α = 5%, CVaR is the expected P&L given
-that the P&L falls in the worst 5% of outcomes. Minimising negative CVaR
-directly trains the hedger to reduce tail losses — more conservative than
-mean-variance approaches.
+A foundational continuous-time mathematical model. Relies on:
+- **Delta (Δ):** Determines required position sizing for neutral hedging.
+- **Gamma (Γ) & Theta (Θ):** Inform frequency of hedge adjustment relative to price and time movement.
 
 ### Deep Hedging vs Delta Hedging
-| Aspect | BS Delta Hedging | Deep Hedging |
-|--------|-----------------|--------------|
-| Assumes price model | Yes (log-normal) | No |
-| Handles transaction costs | Poorly | Natively (via loss function) |
-| Adapts to market regime | No | Learned implicitly |
-| Interpretability | High | Lower |
-| Requires calibration | Yes (σ, r) | Only training data |
-
----
+- **Deep Hedging:** Assumes NO strict geometric price model, implicitly accounts for transaction costs within loss, adjusts dynamically to varying regimes. Less interpretable.
+- **BS Delta Hedging:** Grounded in log-normal assumptions, theoretically elegant but brittle to transaction frictions.

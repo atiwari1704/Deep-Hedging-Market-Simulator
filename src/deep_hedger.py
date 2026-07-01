@@ -86,32 +86,26 @@ def generate_gbm_paths(
 # Model Construction
 # ──────────────────────────────────────────────────────────────────────────────
 
-def build_deep_hedger(num_units: int = 32) -> Model:
-    """
-    Build the step-wise deep hedger MLP.
+class DeepHedger(tf.keras.Model):
+    def __init__(self, num_units=32, strike=2570000.0):
+        super(DeepHedger, self).__init__()
+        self.strike = strike
+        self.dense1 = tf.keras.layers.Dense(num_units, activation='tanh')
+        self.dense2 = tf.keras.layers.Dense(num_units // 2, activation='tanh')
+        # Using sigmoid to bound Delta between [0, 1] for Call options
+        self.delta_out = tf.keras.layers.Dense(1, activation='sigmoid')
 
-    Inputs  : [S_t (1,), BS_delta_t (1,), delta_{t-1} (1,)]
-    Output  : delta_t (1,)  in range [-1, 1] via tanh activation.
+    def call(self, inputs):
+        # inputs: [S_t, BS_delta_t, prev_delta]
+        S_t, bs_delta, prev_delta = inputs
 
-    Parameters
-    ----------
-    num_units : int
-        Number of units in the hidden dense layer.
+        # Input Normalization (Moneyness)
+        moneyness = S_t / self.strike
 
-    Returns
-    -------
-    tf.keras.Model
-    """
-    s_input        = Input(shape=(1,), name="S_t")
-    bs_delta_input = Input(shape=(1,), name="BS_delta_t")
-    prev_delta_inp = Input(shape=(1,), name="delta_prev")
-
-    x = Concatenate(axis=-1)([s_input, bs_delta_input, prev_delta_inp])
-    x = Dense(num_units, activation="tanh")(x)
-    output = Dense(1, activation="tanh", name="delta_t")(x)
-
-    model = Model(inputs=[s_input, bs_delta_input, prev_delta_inp], outputs=output)
-    return model
+        combined = tf.concat([moneyness, bs_delta, prev_delta], axis=-1)
+        x = self.dense1(combined)
+        x = self.dense2(x)
+        return self.delta_out(x)
 
 
 # ──────────────────────────────────────────────────────────────────────────────

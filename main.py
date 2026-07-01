@@ -32,7 +32,8 @@ from data_loader     import load_options_data, build_hedging_timeseries, get_opt
 from delta_hedging   import iv_delta_hedge, fixed_vol_delta_hedge, plot_hedge_result
 from deep_hedger     import (
     generate_gbm_paths,
-    build_deep_hedger,
+    DeepHedger,
+
     calculate_pnl,
     train_deep_hedger,
     predict_deltas,
@@ -45,6 +46,9 @@ from evaluation      import (
     plot_vol_smile,
     compute_var,
     compute_cvar,
+    plot_delta_distribution,
+    plot_path_pnl_scatter,
+    plot_pnl_tracking_error,
 )
 
 import tensorflow as tf
@@ -207,8 +211,8 @@ print("\n" + "="*60)
 print("  STEP 6 – Train Deep Hedger (CVaR Loss)")
 print("="*60)
 
-model = build_deep_hedger(num_units=32)
-model.summary()
+model = DeepHedger(num_units=64, strike=TARGET_STRIKE)
+# model.summary() - removed due to subclassing
 
 print(f"\n  Training for {EPOCHS} epochs  |  batch={BATCH_SIZE}  |  α={ALPHA:.0%}\n")
 model, losses = train_deep_hedger(
@@ -276,3 +280,16 @@ plot_pnl_distributions(
 )
 
 print("\n✅  Pipeline complete. All outputs saved to results/")
+
+# Additional Visualization
+print("  Plotting Delta Distributions...")
+plot_delta_distribution(dlt_test, dh_deltas_test, save_path="results/delta_distributions.png")
+
+print("  Plotting Path-by-Path P&L Scatter...")
+plot_path_pnl_scatter(bs_pnl_test, dh_pnl_test, save_path="results/path_pnl_scatter.png")
+
+print("  Plotting P&L Tracking Error for Path 10...")
+plot_pnl_tracking_error(S_test[10], dlt_test[10], dh_deltas_test[10].numpy() if hasattr(dh_deltas_test[10], 'numpy') else dh_deltas_test[10], path_idx=10, save_path="results/pnl_tracking_error_path10.png")
+
+print("  Plotting P&L Tracking Error for Path 25...")
+plot_pnl_tracking_error(S_test[25], dlt_test[25], dh_deltas_test[25].numpy() if hasattr(dh_deltas_test[25], 'numpy') else dh_deltas_test[25], path_idx=25, save_path="results/pnl_tracking_error_path25.png")
