@@ -221,3 +221,82 @@ def plot_vol_smile(options_df: pd.DataFrame, save_path: Optional[str] = None) ->
         plt.savefig(save_path, dpi=150, bbox_inches="tight")
         print(f"Saved: {save_path}")
     plt.show()
+
+# ──────────────────────────────────────────────────────────────────────────────
+# P&L Path Analysis and Delta Tracking
+# ──────────────────────────────────────────────────────────────────────────────
+
+def plot_delta_distribution(
+    bs_deltas: np.ndarray,
+    dh_deltas: np.ndarray,
+    save_path: Optional[str] = None
+) -> None:
+    """Plot the distribution of predicted deltas."""
+    plt.figure(figsize=(10, 5))
+    sns.histplot(bs_deltas.flatten(), color='red', alpha=0.5, label='Black-Scholes Delta', kde=True)
+    sns.histplot(dh_deltas.numpy().flatten() if hasattr(dh_deltas, 'numpy') else np.array(dh_deltas).flatten(), color='blue', alpha=0.5, label='Deep Hedger Delta', kde=True)
+    plt.title('Distribution of Predicted Deltas (Test Set)')
+    plt.xlabel('Delta Value')
+    plt.ylabel('Frequency')
+    plt.legend()
+    plt.grid(axis='y', alpha=0.3)
+    if save_path:
+        plt.savefig(save_path, dpi=150, bbox_inches="tight")
+        print(f"Saved: {save_path}")
+    plt.show()
+
+def plot_path_pnl_scatter(
+    bs_pnl: np.ndarray,
+    dh_pnl: np.ndarray,
+    save_path: Optional[str] = None
+) -> None:
+    """Scatter plot of path-by-path P&L comparison."""
+    plt.figure(figsize=(10, 6))
+    plt.scatter(range(len(bs_pnl)), bs_pnl, color='red', alpha=0.4, label='Black-Scholes P&L', s=10)
+    plt.scatter(range(len(dh_pnl)), dh_pnl, color='blue', alpha=0.6, label='Deep Hedger P&L', s=10)
+    plt.axhline(y=0, color='black', linestyle='--', linewidth=1)
+    plt.title('Path-by-Path P&L Comparison (Test Set)')
+    plt.xlabel('Simulation Path Index')
+    plt.ylabel('Total P&L')
+    plt.legend()
+    plt.grid(True, which='both', linestyle='--', alpha=0.5)
+    if save_path:
+        plt.savefig(save_path, dpi=150, bbox_inches="tight")
+        print(f"Saved: {save_path}")
+    plt.show()
+
+def plot_pnl_tracking_error(
+    s_path: np.ndarray,
+    bs_deltas: np.ndarray,
+    dh_deltas: np.ndarray,
+    path_idx: int,
+    save_path: Optional[str] = None
+) -> None:
+    """Plot tracking error over time for a single simulation path."""
+    price_changes = s_path[1:] - s_path[:-1]
+    bs_pnl = bs_deltas[:-1] * price_changes
+    dh_pnl = np.squeeze(dh_deltas)[:-1] * price_changes
+
+    bs_cum = np.cumsum(bs_pnl)
+    dh_cum = np.cumsum(dh_pnl)
+
+    pnl_diff = dh_cum - bs_cum
+
+    fig, ax1 = plt.subplots(figsize=(12, 6))
+    ax1.set_xlabel('Time Step (Minutes)')
+    ax1.set_ylabel('P&L Difference (DH - BS)', color='purple')
+    ax1.plot(pnl_diff, label='Relative P&L (DH vs BS)', color='purple', linewidth=2)
+    ax1.tick_params(axis='y', labelcolor='purple')
+    ax1.axhline(y=0, color='black', linestyle='--', alpha=0.5)
+
+    ax2 = ax1.twinx()
+    ax2.set_ylabel('Underlying Price', color='orange')
+    ax2.plot(s_path, label='Asset Price', color='orange', alpha=0.3)
+    ax2.tick_params(axis='y', labelcolor='orange')
+
+    plt.title(f'Path {path_idx}: Deep Hedger Performance Relative to Black-Scholes')
+    fig.tight_layout()
+    if save_path:
+        plt.savefig(save_path, dpi=150, bbox_inches="tight")
+        print(f"Saved: {save_path}")
+    plt.show()
